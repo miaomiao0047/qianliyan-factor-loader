@@ -6,7 +6,7 @@
 
 ## 版本
 
-**V1.4.3**（2026-11-30）——拿全量原始仓库逐函数审计后修正
+**V1.4.3**（2026-11-29）——拿全量原始仓库逐函数审计后修正
 - GitHub：https://github.com/miaomiao0047/qianliyan-factor-loader
 - Gitee：https://gitee.com/miaomiao0047/qianliyan-factor-loader
 
@@ -20,7 +20,7 @@
   修 `SMA` 口径错误（活性度单日曾偏 9.96）、`WR` 缺 `N1` 只返单值、`MACD` 未取整；
   加固层与原版层物理隔离（`*_safe`）；修腾讯日 K **静默截断**（请求 2 年只给 7 个月）；
   紫柱/GS 校准数字按完整数据重跑（旧「GS +1.34%」实为截断样本上的虚高值，已收回）。
-  完整审计见资料库 [`_AUDIT-2026-11-30.md`](https://github.com/miaomiao0047/qianliyan-research-library/blob/main/_AUDIT-2026-11-30.md)
+  完整审计见资料库 [`_AUDIT-2026-11-29.md`](https://github.com/miaomiao0047/qianliyan-research-library/blob/main/_AUDIT-2026-11-29.md)
 
 ## 逆向结论（为什么自建而非直接用）
 
