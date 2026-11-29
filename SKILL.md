@@ -45,8 +45,12 @@ agent_created: true
 | 财务 | roe / roe_avg / roic / gross_margin / net_margin / eps / revenue_yoy / net_profit_yoy / net_profit_ex_yoy / debt_ratio / current_ratio / bps / ocfps / np_cash_content / rev_3y_cagr / np_3y_cagr | `financial_indicators` | `parse_financial_indicators` |
 | 估值历史 | PE(TTM/LYR) / PB 时序 + 分位 | `valuation` | `parse_valuation_series(raw, field)` / `parse_valuation_snapshot(raw)` |
 | 资金流 | 主力净流入 / 超大单 / 大单 | `fund_flow` | `parse_fund_flow(raw, field)` |
+| 明盘代理 | 主动主力流入/流出（≈同花顺明盘） | `fund_flow` | `parse_ming_pan(raw)` |
+| 暗盘代理 | 大宗交易：机构专用席位/折溢价（≈同花顺暗盘） | `block_trade` | `parse_block_trade(raw)` 明细 / `parse_block_trade(raw,'summary')` 概览 |
 | 行业 | 指数成分股及权重 / 申万行业分布 | `index_stocks` / `index_industry_alloc` | `parse_index_stocks` / `parse_index_industry_alloc` |
 | 日历 | 交易日历 | `trade_calendar` | `parse_trade_calendar` |
+
+> **明盘/暗盘口径说明**：同花顺决策先锋的「明盘/暗盘」是自研资金拆分口径，公开数据无原版。本技能用「主动主力资金」代理明盘、「大宗交易（机构协议转让）」代理暗盘，**口径不完全等同，报告中须标注为代理**。`proxy_help()` 可查看对照表。
 
 ## 快速上手
 
@@ -77,6 +81,10 @@ fl.get_universe('ashare')   # 返回 5000+ 只 A 股代码 list
 # nl.parse_valuation_snapshot(val_result)                           # 实时 PE/PB 快照
 # ff_result = <mcp__neodata__fund_flow 的 result>
 # nl.parse_fund_flow(ff_result, 'main_net_inflow')                  # 主力净流入 pivot
+# nl.parse_ming_pan(ff_result)                                      # 明盘代理=主动主力资金
+# bt_result = <mcp__neodata__block_trade 的 result>
+# nl.parse_block_trade(bt_result)                                   # 暗盘代理=大宗交易明细
+# nl.parse_block_trade(bt_result, 'summary')                        # 暗盘代理=60日概览
 ```
 
 ## 统一因子接口
