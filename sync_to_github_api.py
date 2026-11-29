@@ -31,6 +31,7 @@ FILES = [
     "SKILL.md",
     "_skillhub_meta.json",
     "scripts/factor_loader.py",
+    "scripts/neo_loader.py",
     "references/datasource-map.md",
     "sync_to_github_api.py",
 ]
