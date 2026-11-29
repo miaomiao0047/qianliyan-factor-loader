@@ -265,6 +265,120 @@ def parse_fund_flow(raw, field=None, output_format="pivot"):
     return df
 
 
+# ---------------------------------------------------------------------------
+# 明盘 / 暗盘代理（同花顺决策先锋专有口径 → 公开数据代理）
+# ---------------------------------------------------------------------------
+# 同花顺决策先锋的「明盘/暗盘」是自研资金拆分口径，公开数据无原版：
+#   明盘 ≈ 主动成交资金     -> fund_flow 的 active_main_inflow / active_main_outflow
+#   暗盘 ≈ 非竞价/机构转让 -> block_trade 大宗交易（机构专用席位、折溢价）
+# 注意：以下均为「代理」，口径与同花顺不完全一致，报告中须标注。
+
+def _parse_cn_amount(s):
+    """解析带中文单位的金额/数量字符串：'11.24万'->112400.0、'1.49亿'->1.49e8。已是数值则原样返回。"""
+    if s is None:
+        return float("nan")
+    if isinstance(s, (int, float)):
+        return float(s)
+    s = str(s).strip().replace(",", "")
+    mult = 1.0
+    if s.endswith("亿"):
+        mult, s = 1e8, s[:-1]
+    elif s.endswith("万"):
+        mult, s = 1e4, s[:-1]
+    elif s.endswith("千"):
+        mult, s = 1e3, s[:-1]
+    try:
+        return float(s) * mult
+    except ValueError:
+        return float("nan")
+
+
+def parse_ming_pan(raw):
+    """
+    从 fund_flow 结果提取「明盘」代理：主动主力流入/流出。
+    :param raw: mcp__neodata__fund_flow 的 result 数组
+    返回长表 DataFrame(code, date, active_main_inflow, active_main_outflow, active_main_net)
+    """
+    df = parse_fund_flow(raw)
+    if df.empty:
+        return df
+    keep = [c for c in ["code", "date", "active_main_inflow", "active_main_outflow"] if c in df.columns]
+    out = df[keep].copy()
+    if "active_main_inflow" in out.columns and "active_main_outflow" in out.columns:
+        out["active_main_net"] = out["active_main_inflow"].fillna(0) - out["active_main_outflow"].fillna(0)
+    return out
+
+
+def parse_block_trade(raw, output_format="detail"):
+    """
+    解析 mcp__neodata__block_trade 的大宗交易数据（同花顺「暗盘」的公开数据代理）。
+
+    NeoData 返回结构（实测）：
+      result = [{
+        "stock_code", "stock_name", "trading_date": 20261128,
+        "block_trade_cnt60d", "block_trade_volume60d": "11.24万"(字符串带单位),
+        "block_trade_value60d": "1.49亿"(字符串带单位),
+        "block_trade_discount_cnt60d", "block_trade_premium_cnt60d",
+        "avg_discount_rate60d", "avg_premium_rate60d", "start_trading_date",
+        "detail_list": [{ "trading_date", "serial_number"(协议交易), "buy_sales_department",
+                          "sell_sales_department", "turnover_price", "turnover_value",
+                          "turnover_volume", "close_discount_rate", "close_premium_rate" }, ...]
+      }]
+
+    :param raw: result 数组（list[dict]）
+    :param output_format: 'detail'  -> 逐笔明细长表（买卖营业部、成交价、折溢价率）
+                          'summary' -> 每只标的 60 日概览（笔数/总量/总额/折溢价笔数/均折溢价率）
+    返回 DataFrame。空数据（近期无大宗）返回空表或含 NaN 的概览行。
+    """
+    if not raw:
+        return pd.DataFrame()
+    if output_format == "summary":
+        rows = []
+        for item in raw:
+            rows.append({
+                "code": item.get("stock_code"),
+                "name": item.get("stock_name"),
+                "date": item.get("trading_date"),
+                "cnt60d": item.get("block_trade_cnt60d"),
+                "volume60d": _parse_cn_amount(item.get("block_trade_volume60d")),
+                "value60d": _parse_cn_amount(item.get("block_trade_value60d")),
+                "discount_cnt60d": item.get("block_trade_discount_cnt60d"),
+                "premium_cnt60d": item.get("block_trade_premium_cnt60d"),
+                "avg_discount_rate60d": item.get("avg_discount_rate60d"),
+                "avg_premium_rate60d": item.get("avg_premium_rate60d"),
+            })
+        return pd.DataFrame(rows)
+    rows = []
+    for item in raw:
+        code = item.get("stock_code")
+        name = item.get("stock_name")
+        for d in item.get("detail_list") or []:
+            rows.append({
+                "code": code,
+                "name": name,
+                "date": d.get("trading_date"),
+                "trade_type": d.get("serial_number"),
+                "buy_dept": d.get("buy_sales_department"),
+                "sell_dept": d.get("sell_sales_department"),
+                "price": d.get("turnover_price"),
+                "value": d.get("turnover_value"),
+                "volume": d.get("turnover_volume"),
+                "close_discount_rate": d.get("close_discount_rate"),
+                "close_premium_rate": d.get("close_premium_rate"),
+            })
+    return pd.DataFrame(rows)
+
+
+def proxy_help():
+    """列出明盘/暗盘等「专有口径 → 公开数据代理」的对照关系。"""
+    return pd.DataFrame([
+        ("明盘", "主动成交资金", "fund_flow", "parse_ming_pan(raw) 或 parse_fund_flow(raw,'active_main_inflow')"),
+        ("暗盘", "大宗交易(机构协议转让)", "block_trade", "parse_block_trade(raw) 明细 / parse_block_trade(raw,'summary') 概览"),
+    ], columns=["代理项", "同花顺口径", "NeoData工具", "neo_loader函数"])
+
+
 if __name__ == "__main__":
     print("可用财务因子：")
     print(fin_help().to_string(index=False))
+    print("\n明盘/暗盘代理：")
+    print(proxy_help().to_string(index=False))
