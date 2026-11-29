@@ -52,6 +52,24 @@ agent_created: true
 
 > **明盘/暗盘口径说明**：同花顺决策先锋的「明盘/暗盘」是自研资金拆分口径，公开数据无原版。本技能用「主动主力资金」代理明盘、「大宗交易（机构协议转让）」代理暗盘，**口径不完全等同，报告中须标注为代理**。`proxy_help()` 可查看对照表。
 
+### 决策先锋专有指标复刻（GS / 紫柱，民间复刻，已回测校准）
+
+决策先锋的「GS 信号」「机构活跃度紫柱」同花顺无公开算法。本技能用 `scripts/decision_indicators.py`（依赖 `scripts/mytt_lite.py`，后者精简自 MyTT, MIT）基于腾讯/东财日 K 复刻：
+
+| 指标 | 复刻口径 | 函数 |
+|---|---|---|
+| 机构活跃度紫柱 | 活跃度 = RSI(3) − WR(3)；紫柱>0 / 强势线≥30 / 大牛线≥68 | `purple_bar(code, start, end)` |
+| GS 趋势信号 | G=收盘>MA20 且 MA20 上升；S=收盘<MA20 且 MA20 下降 | `gs_signal(code, start, end)` |
+| 最新状态摘要 | 一次返回当日紫柱+GS 状态，供打分直接消费 | `latest_state(code)` |
+
+**回测校准结论**（2025-01~2026-11，6 只样本，5 日持有，东财前复权）：
+
+- 紫柱三档占比 **48% / 33.5% / 12%**，逐级递减，与「活跃→强势→大牛」语义匹配。
+- GS 趋势法：G 后 5 日超额 **+0.59%**、S 后 **−0.79%**，G−S 差 **+1.37%**，有区分度；**但成长股（长电/华工/宁德）有效，蓝筹（茅台/平安）失效**，须按标的类型使用。
+- 备选 `gs_signal(..., mode='vote')`（三指标投票）回测 G−S 差仅 −0.14%，**无区分度，仅供状态描述，勿当买卖信号**。
+
+⚠️ 以上均为**民间复刻，非官方内核**，参数可能与付费版有差异，决策先锋报告中须标注「复刻口径」。
+
 ## 快速上手
 
 ```python
@@ -85,6 +103,12 @@ fl.get_universe('ashare')   # 返回 5000+ 只 A 股代码 list
 # bt_result = <mcp__neodata__block_trade 的 result>
 # nl.parse_block_trade(bt_result)                                   # 暗盘代理=大宗交易明细
 # nl.parse_block_trade(bt_result, 'summary')                        # 暗盘代理=60日概览
+
+# 6. 决策先锋专有指标（GS / 紫柱，民间复刻，已回测校准）
+import decision_indicators as di
+# di.purple_bar('600584.SH', '2025-01-01', '2026-11-28')            # 紫柱/强势/大牛
+# di.gs_signal('600584.SH', '2025-01-01', '2026-11-28')             # GS 趋势信号
+# di.latest_state('600584.SH')                                      # 最新状态摘要 dict
 ```
 
 ## 统一因子接口
@@ -125,4 +149,6 @@ fl.get_universe('ashare')   # 返回 5000+ 只 A 股代码 list
 
 - `scripts/factor_loader.py`：核心加载脚本（因子字典 + 统一接口 + 腾讯数据源）
 - `scripts/neo_loader.py`：NeoData 补全脚本（财务/估值/资金流/行业/日历的 MCP 结果解析函数）
+- `scripts/decision_indicators.py`：决策先锋专有指标复刻（GS 趋势信号 / 机构活跃度紫柱，已回测校准）
+- `scripts/mytt_lite.py`：麦语言函数子集（精简自 MyTT, MIT），供 decision_indicators 使用
 - `references/datasource-map.md`：Wind 指标 ↔ 腾讯字段 ↔ NeoData/东方财富 MCP 的完整映射表
