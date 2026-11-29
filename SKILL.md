@@ -1,0 +1,99 @@
+---
+name: qianliyan-factor-loader
+display_name: 千离眼因子数据加载器
+description: 千离眼因子数据加载器。当用户要求「加载因子」「读取行情因子」「批量取数」「拉全市场快照」「读历史K线因子」，或需要按统一因子名（close/open/high/low/return/stdq换手率/vol_ratio量比/amount成交额/pe_ttm/pb/mv市值/振幅/历史OHLCV）对一批A股批量取数、输出MultiIndex或PivotTable格式的pandas DataFrame时使用。底层用腾讯免费行情接口，无需Wind终端或账号。架构借鉴GitHub开源项目WindAdapter(iLampard,35★,MIT)与pdwind(fuchen,MIT)的「因子字典驱动+统一入口+双格式输出」，数据源从WindPy替换为腾讯公开行情。This skill loads A-share factor data in batch via a factor-dict-driven unified interface, returning MultiIndex/PivotTable pandas DataFrames, using free Tencent quote APIs instead of WindPy.
+agent_created: true
+---
+
+# 千离眼因子数据加载器
+
+## 概述
+
+本技能是 A 股「因子数据加载器」，把 GitHub 开源项目 **WindAdapter**（iLampard，35★，MIT）与 **pdwind**（fuchen，MIT）的核心架构逆向落地为可独立运行的技能：
+
+- **因子字典驱动**：因子名 → 底层字段映射，用户/Agent 无需记腾讯或 Wind 的字段代码
+- **统一入口**：`factor_load` / `get_live` / `get_kline` / `get_universe` / `factor_help`
+- **双格式输出**：MultiIndex（`index=[date, secID]`）或 PivotTable（`index=date, col=secID`）
+
+与原版的区别（逆向结论）：原版底层调用 WindPy（`w.wsd/w.wss/w.wsi/w.wsq`），**必须装 Wind 终端并付费登录**，本机无此条件；本版把数据源替换为**腾讯公开行情 HTTP 接口**（免费、无需账号），并把原版依赖的 `xutils/toolz/argcheck/logbook/decouple` 全部去掉，仅保留 `pandas + numpy + 标准库`，Python 3.11 可直接运行。
+
+## 何时使用
+
+- 用户要求「加载某因子」「批量取数」「拉全市场快照」「读历史 K 线因子」
+- 需要给一批 A 股统一取「收盘价/涨跌幅/换手率/量比/成交额/PE/PB/市值/振幅」等因子
+- 需要按 MultiIndex 或 PivotTable 格式输出，供后续打分、回测、选股使用
+- 需要全市场 A 股代码列表或某几只票的实时/历史数据
+
+## 数据覆盖范围（重要边界）
+
+本技能基于腾讯免费行情，**覆盖「价量 + 估值 + 实时」类因子**：
+
+| 类别 | 因子 | 数据源 |
+|---|---|---|
+| 行情 | close / open / high / low / return / amount / amplitude | 腾讯实时快照 |
+| 流动性 | stdq(换手率) / vol_ratio(量比) | 腾讯实时快照 |
+| 估值 | pe_ttm / pb | 腾讯实时快照 |
+| 规模 | mv(总市值) / circ_mv(流通市值) | 腾讯实时快照 |
+| 历史 | open_his / high_his / low_his / close_his / volume_his / ohlcv_day | 腾讯历史日 K |
+
+**不在本技能覆盖范围**（需走 NeoData / 东方财富 MCP，见 `references/datasource-map.md`）：
+财务类（ROE/毛利率/净利增速/每股收益）、资金流类（主力净流入/超大单/大单）、板块行业类（申万行业/指数成分权重）。
+
+## 快速上手
+
+```python
+import sys
+sys.path.insert(0, r"C:\Users\50592\.workbuddy\skills\qianliyan-factor-loader\scripts")
+import factor_loader as fl
+
+# 1. 查看可用因子
+fl.factor_help()
+
+# 2. 实时快照（单只或多只）
+fl.get_live(['600584.SH', '000988.SZ'])   # DataFrame, index=code
+
+# 3. 历史 K 线因子（MultiIndex 或 PivotTable）
+fl.factor_load('2026-11-20', '2026-11-27', 'close_his', ['600584.SH', '000988.SZ'], output_format='multi')
+
+# 4. 全市场股票池
+fl.get_universe('ashare')   # 返回 5000+ 只 A 股代码 list
+```
+
+## 统一因子接口
+
+### `factor_load(start, end, factor_name, sec_id, output_format='multi', **kwargs)`
+- `factor_name`：见 `factor_help()`，不区分大小写
+- `output_format`：`'multi'` → MultiIndex（`[date, secID]`）；`'pivot'` → PivotTable（行=date，列=secID）
+- 实时类因子（snapshot）无历史序列，返回单个日期截面
+
+### `get_live(sec_id, block_size=50)`
+- `sec_id`：股票代码 list，或 `'ashare'`（全市场）。内部按 50 只一批调腾讯接口，避免超长 URL
+- 返回 DataFrame：`index=code`，列含 name/close/open/high/low/pct_chg/turnover/vol_ratio/amount/pe_ttm/pb/mv/circ_mv/amplitude
+
+### `get_kline(sec_id, start, end, field='close', adjust='qfq', output_format='pivot')`
+- `field`：`close/open/high/low/volume/ohlcv`
+- `adjust`：`qfq`（前复权）/ `hfq`（后复权）/ 空（不复权）
+
+### `get_universe(sec_id='ashare')`
+- `'ashare'`/`'fulla'`/`'全a'` → 全市场 A 股代码 list（新浪 hs_a 接口，含沪深+北交所，约 5200 只）
+
+## 与「千离眼决策先锋股池筛选器」的衔接
+
+决策先锋技能打分需要的基础因子（收盘、涨跌幅、换手、量比、市值、PE/PB）可直接用本技能批量取；
+财务/资金流/板块因子仍走 NeoData MCP。两技能配合：**本技能管「价量估值快取」，决策先锋管「五维打分分级」**。
+
+## 硬约束
+
+- 数据源为腾讯免费接口，**仅供研究参考，非权威金融数据源**；关键决策数据建议用 NeoData/东方财富 MCP 交叉核验
+- 实时快照单位：`amount` 为亿元、`mv`/`circ_mv` 为亿元、`turnover`/`pct_chg`/`amplitude` 为百分比
+- 历史 K 线成交量单位为「手」
+- 输出含具体买卖/仓位建议时，必须附免责声明
+
+## 免责声明
+
+本技能输出的行情数据来自腾讯公开接口，仅供参考，不构成投资建议。数据可能存在延迟、缺失或误差，市场有风险，投资需谨慎。
+
+## Resources
+
+- `scripts/factor_loader.py`：核心加载脚本（因子字典 + 统一接口 + 腾讯数据源）
+- `references/datasource-map.md`：Wind 指标 ↔ 腾讯字段 ↔ NeoData/东方财富 MCP 的完整映射表
