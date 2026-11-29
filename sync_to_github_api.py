@@ -30,6 +30,7 @@ FILES = [
     "README.md",
     "SKILL.md",
     "_skillhub_meta.json",
+    "_icon.png",
     "scripts/factor_loader.py",
     "scripts/neo_loader.py",
     "references/datasource-map.md",
