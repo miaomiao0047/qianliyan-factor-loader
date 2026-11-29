@@ -2,9 +2,15 @@
 """
 mytt_lite.py — 决策先锋复刻所需的麦语言函数子集
 =================================================
-来源：精简自开源库 MyTT (https://github.com/mpquant/MyTT, MIT License)。
+来源：精简自开源库 MyTT (https://github.com/mpquant/MyTT)。
 MyTT 把通达信/同花顺/麦语言指标公式最简移植到 Python，官方称与同花顺结果
 一致到小数点后 2 位。本文件只保留决策先锋复刻用到的函数，保持与原实现一致。
+
+⚠️ 许可证（2026-11-29 核对更正）：
+   原记录曾写「MIT License」，**这是错的**。MyTT 仓库 README 的 license badge
+   指向 GPL，且仓库**未附 LICENSE 文本文件**（GitHub 自动识别为 None）。
+   因此本文件应视为 **GPL 衍生作品**，不是 MIT；对外分发须遵循 GPL，
+   不得标注为 MIT。参考：https://github.com/mpquant/MyTT
 
 注意：SMA 为中国式递归 SMA（与通达信/同花顺一致），非普通移动平均。
 """
