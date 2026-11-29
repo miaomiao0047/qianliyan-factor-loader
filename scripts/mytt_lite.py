@@ -95,23 +95,48 @@ def MACD(CLOSE, SHORT=12, LONG=26, M=9):
 
 
 def KDJ(CLOSE, HIGH, LOW, N=9, M1=3, M2=3):
-    RSV = (CLOSE - LLV(LOW, N)) / (HHV(HIGH, N) - LLV(LOW, N)) * 100
+    rng = HHV(HIGH, N) - LLV(LOW, N)
+    RSV = np.where(rng == 0, 50.0, (CLOSE - LLV(LOW, N)) / rng * 100)
     K = EMA(RSV, (M1 * 2 - 1))
     D = EMA(K, (M2 * 2 - 1))
     J = K * 3 - D * 2
     return K, D, J
 
 
+# ---------------------------------------------------------------------------
+# 除零防护（本项目修复，原版 MyTT 无此保护）
+# ---------------------------------------------------------------------------
+# 原版 MyTT 的 RSI/WR/KDJ/CCI 直接相除，未处理分母为 0 的情形。
+# 触发场景：一字板连板、长期停牌复牌前后、超低流动性个股的窗口内价格完全不动，
+# 此时 HHV(HIGH,N)==LLV(LOW,N)，WR 分母为 0 → 除零 → inf/NaN。
+# 后果：活跃度 = RSI - WR 变 NaN → 紫柱/强势/大牛三档全部失效（NaN 参与比较恒为 False），
+# 信号静默丢失，且只在特定标的上出现，很难排查。
+# 处理：分母为 0 时返回**中性值 50**，使 活跃度 = 50 - 50 = 0，不产生紫柱——
+# 语义正确（价格完全不动 = 无活跃度），且不污染正常样本（正常时分母非 0，结果不变）。
+
 def RSI(CLOSE, N=24):
     DIF = CLOSE - REF(CLOSE, 1)
-    return SMA(MAX(DIF, 0), N) / SMA(ABS(DIF), N) * 100
+    up, dn = np.asarray(SMA(MAX(DIF, 0), N), float), np.asarray(SMA(ABS(DIF), N), float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        val = up / dn * 100
+    return pd.Series(np.where(dn == 0, 50.0, val),
+                     index=CLOSE.index if hasattr(CLOSE, "index") else None)
 
 
 def WR(CLOSE, HIGH, LOW, N=10):
-    """威廉指标 W&R（0-100，越小越强）"""
-    return (HHV(HIGH, N) - CLOSE) / (HHV(HIGH, N) - LLV(LOW, N)) * 100
+    """威廉指标 W&R（0-100，越小越强）。分母为 0 时返回 50（中性）。"""
+    hh = np.asarray(HHV(HIGH, N), float)
+    rng = hh - np.asarray(LLV(LOW, N), float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        val = (hh - np.asarray(CLOSE, float)) / rng * 100
+    return pd.Series(np.where(rng == 0, 50.0, val),
+                     index=CLOSE.index if hasattr(CLOSE, "index") else None)
 
 
 def CCI(CLOSE, HIGH, LOW, N=14):
     TP = (HIGH + LOW + CLOSE) / 3
-    return (TP - MA(TP, N)) / (0.015 * AVEDEV(TP, N))
+    md = np.asarray(AVEDEV(TP, N), float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        val = (np.asarray(TP, float) - np.asarray(MA(TP, N), float)) / (0.015 * md)
+    return pd.Series(np.where(md == 0, 0.0, val),
+                     index=CLOSE.index if hasattr(CLOSE, "index") else None)
