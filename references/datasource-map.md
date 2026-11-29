@@ -57,6 +57,12 @@ http://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Cente
 | 指数成分股 | IndexConstituent | `index_stocks` | `parse_index_stocks` | `stock_code`/`weight`/`weight_rank` |
 | INDUSTRY_WEIGHT | wset | `index_industry_alloc` | `parse_index_industry_alloc` | 申万一~三级行业 + 市值/权重占比 |
 | 交易日历 | tdays | `trade_calendar` | `parse_trade_calendar` | `trading_date`/`market_state` |
+| 融资融券 | mrg_long_bal / mrg_buy_amt | `margin` | `parse_margin(raw[, field])` | `finance_value`/`finance_buy_value`/`finance_refund_value`/`security_volume`/`security_value`/`net_finance_buy`/`diff_margin_trading`/`fina_in_total_ratio`/`secu_in_total_ratio` |
+| 龙虎榜 | `w.wset("blocktrade")` 等 | `top_traders` | `parse_top_traders(raw)` / `(raw,'branch')` | 榜单 `reason`/`total_buy`/`total_sell`/`net_buy`/`pct_change`/`turnover_rate`；席位 `branch_name`/`buy_amt`/`sell_amt`/`rank_type`/`hot_money_tags`/`m3_success_rate` |
+| 股东结构 | `w.wss("top10holders")` | `shareholder` | `parse_shareholder(raw, 'top10'\|'float10'\|'equity'\|'inst'\|'exec')` | `shareholder_name`/`shares_held`/`pct_of_shares`/`shareholder_count`/`avg_holding_per_sh`/`top10_holder_pct`/`total_hold_sum`/`sh_type` |
+| 分红送转 | `w.wss("dividend")` | `dividend` | `parse_dividend(raw,'detail'\|'summary')` | 明细 `dividend_plan`/`cash_dividend_rmb_per10`/`ex_dividend_date`；汇总 `cumulative_cash_dividend`/`cumulative_capital_raised`/`cash_dividend_to_capital_ratio`/`sector_rank_by_cash_capital_ratio` |
+| 中国宏观 | EDB 指标 | `macro_cn` | `parse_macro_cn(raw[, indicator])` | `indicator_name`/`info_source`/`publish_date`/`end_date`/`value`/`unit` |
+| 全球宏观 | EDB 指标 | `macro_global` | `parse_macro_global(raw[, indicator])` | 同上（美国 CPI/PCE/PMI/失业率/GDP、欧元 CPI、美元汇率） |
 
 > 说明：财务因子 `roe` 等返回的是「报告期截面」而非逐日序列（财报季度披露），与腾讯价量因子的「日频」口径不同，混用时需注意日期对齐（对齐到 `end_date`/`fiscal_period`）。
 
@@ -81,6 +87,39 @@ http://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Cente
   折价 1 笔、平均折价率 -8.76%，明细含「机构专用」买卖席位。`block_trade_volume60d`/`block_trade_value60d`
   返回的是**带单位字符串**（如 `11.24万`/`1.49亿`），`parse_block_trade` 已用 `_parse_cn_amount` 转成数值。
 - **口径警告**：同花顺的明盘/暗盘是自研资金拆分，上述仅为最接近的公开代理，**不等同原版**，报告中须标注「代理」。
+
+### 两融 / 龙虎榜 / 股东 / 分红 / 宏观 实测（2026-11-29）
+
+**融资融券 `margin`**（600519.SH，2026-11-23~27，5 条日频）
+- 结构：`result` 为扁平数组，每条一个交易日，含 `trading_day`(字符串"20261127") + 金额/量字段 + 一句 `summary_text` 人话摘要。
+- 单位：`finance_value`/`security_value`/`net_finance_buy`/`diff_margin_trading`/`trading_value` 均为**元**；`security_volume` 为**股**；`fina_in_total_ratio`/`secu_in_total_ratio` 为 **%**。
+- 实测值：1127 融资余额 141.17 亿、融资买入 3.72 亿、偿还 4.88 亿、净买入 −1.17 亿；融券余量 23.04 万股 / 3.39 亿元；两融差额 137.78 亿。
+- 口径：两融余额合计 = 融资余额 + 融券余量金额；两融差额 = 融资余额 − 融券余量金额；`fina_in_total_ratio` 是「占**交易所**融资余额比」，不是「占流通市值比」，别当估值指标用。
+
+**龙虎榜 `top_traders`**（600839.SH 四川长虹，2026-11-18 涨停 / 2026-10-29 跌停）
+- ⚠️ **字段名反转**：`turnover_amount` = **成交量(手)**、`turnover_volume` = **成交额(元)**。
+  验算 1118：105.66 万手 ≈ 1.06 亿股 × 5.68 元 ≈ 6.0 亿 ≈ `turnover_volume` 5.895 亿 ✓。
+  **NeoData 自己渲染的 markdown 表把表头也标反**（写成「成交量(股)=5.89亿 / 成交额(元)=105万」），别抄它。
+- `branch_details` 是 **JSON 字符串**，需 `json.loads`；键名 `rank`/`buy_amt`/`sell_amt`(字符串数字)/`rank_type`(买入/卖出营业部排行榜)/`branch_name`/`hot_money_tags`(游资标签，常为空串)/`m3_success_rate`(近3月成功率，可能为空串)/`sell_turnover_ratio`。
+- 实测赚眼球席：国泰海通长宁区江苏路买入 9993 万（该席位即知名游资席位）；卖出席含「沪股通专用」「机构专用」。
+- 数据稀疏：茅台这类蓝筹常年不上榜（查 600519 返回空数组），查不到不等于接口坏。
+
+**股东结构 `shareholder`**（600519.SH，2026 Q3）
+- 五大子列表：`top10_shareholder_list` / `top10_float_shareholder_list` / `shareholder_equity_list` / `leader_list` / `institutional_holding_list`，另有 `executive_share_change_list`（高管增减持）。
+- 实测：茅台集团持股 6.81 亿股 / 54.5%；总股本 12.50 亿股；股东户数 27.84 万户（环比 −6.09%）；户均持股 4490.82 股；十大股东合计 67.74%；保险公司持仓 512.87 万股 / 64.55 亿元。
+- `shareholder_equity_list` 是**时序**（含 `end_date`），可拉多期算户数变化趋势；`parse_shareholder(raw,'equity')` 已按 end_date 倒序。
+
+**分红送转 `dividend`**（600519.SH，2024-01~2026-11）
+- ⚠️ **一个数组里混两种结构**：分红实施记录（含 `dividend_implement_date`）与累计汇总（含 `cumulative_cash_dividend`）。直接 `pd.DataFrame(raw)` 会得到一堆 NaN 列。
+- 实测：2026-11-28 预案 10 派 256 元（第 54 次）、2026-06-22 实施 10 派 280.242 元（除权除息 06-26）、「不分配不转增」也会作为一条记录返回且无 `cash_dividend_rmb_per10`。
+- 汇总：累计派现 4011.45 亿元、累计募资 22.44 亿元（全为 IPO，无增发配股）、派现募资比 17873.29%（约 178.73 倍）、白酒Ⅱ行业第 1。
+
+**宏观 `macro_cn` / `macro_global`**
+- ⚠️ `names` 是**模糊匹配**，返回的是长官方名，可能完全不是你要的分项：传 `"CPI"` 实际返回 `"CPI:租赁房房租类:累计同比:月"`（房租分项）。必须先看 `indicator_name` 再用 `indicator=` 精确筛。
+- ⚠️ 结果里有**完全重复行**（同一指标同一截止日出现两次），`_parse_macro` 已按 `(indicator, date)` 去重。
+- 日期格式：中国宏观 `publish_date`/`end_date` 是 **14 位带时分秒**（`20261109093000`），全球是 8 位（`20261110`），预测类（如费城联储 CPI 预测）`publish_date` 为 **None**。`_norm_date` 已统一成 `YYYY-MM-DD`，None 原样保留。
+- 实测：M2(初值) 2026-10 = 3,590,600 亿元；美国失业率 2026-10 = 4.1%；美国 CPI 中值(CPIM) 2026-10 = 2.7992。
+- 全球可用指标是白名单（美国 GDP/PMI/CPI/PCE/美元汇率/失业率/货币供给、欧元 CPI），写「美国CPI」会被解析到 CPIM 或预测值，务必核对 `info_source`。
 
 ### 决策先锋 GS / 紫柱复刻（scripts/decision_indicators.py）
 
