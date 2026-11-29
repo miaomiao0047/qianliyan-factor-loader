@@ -52,6 +52,8 @@ http://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Cente
 | 净利率/流动比/资产负债 | — | `financial_indicators` | `net_margin`/`current_ratio`/`debt_ratio` | `net_profit_margin`/`current_ratio`/`debt_to_assets_ratio` |
 | PE_LYR / PE_TTM / PB | pe_lyr/pe_ttm/pb | `valuation` | `parse_valuation_series(raw, field)` | `pe_ttm`(滚动PE)/`pe_lyr`(静态PE)/`pb_lf`(PB-LF)/`pe_ttm_deducted`(扣非PE)/`peg`/`ps_ttm`/`pcf_ttm`/`dividend_yield_ttm`/`pe_percentile_5y`/`pb_percentile_5y` |
 | 主力资金流 | 主力净流入 | `fund_flow` | `parse_fund_flow(raw, field)` | `main_net_inflow`/`super_large_net_inflow`/`large_net_inflow`/`retail_net_inflow`/`main_net_inflow_5d`/`net_buy_5d` |
+| 明盘（代理） | 主动成交资金 | `fund_flow` | `parse_ming_pan(raw)` | `active_main_inflow`/`active_main_outflow`（净额=流入-流出） |
+| 暗盘（代理） | 非竞价/机构协议转让 | `block_trade` | `parse_block_trade(raw)` | `detail_list[].buy_sales_department`/`sell_sales_department`/`turnover_value`/`close_discount_rate`；概览 `block_trade_cnt60d`/`block_trade_value60d`/`avg_discount_rate60d` |
 | 指数成分股 | IndexConstituent | `index_stocks` | `parse_index_stocks` | `stock_code`/`weight`/`weight_rank` |
 | INDUSTRY_WEIGHT | wset | `index_industry_alloc` | `parse_index_industry_alloc` | 申万一~三级行业 + 市值/权重占比 |
 | 交易日历 | tdays | `trade_calendar` | `parse_trade_calendar` | `trading_date`/`market_state` |
@@ -70,6 +72,15 @@ http://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Cente
   两者分位口径不同，别混用；`parse_valuation_series` 只解析 history，快照用 `parse_valuation_snapshot`。
 - **fund_flow 结构**：`result[0].data` 是逐日数组，字段 `main_net_inflow`/`super_large_net_inflow`/`large_net_inflow`
   等单位均为**元**（非万/亿），与腾讯成交额（万→亿）口径不同，计算占比时需统一单位。
+
+### 明盘 / 暗盘代理实测（同花顺专有口径 → 公开数据代理）
+
+- **明盘 ≈ 主动成交资金**：`fund_flow` 的 `active_main_inflow`（主动主力流入）/ `active_main_outflow`（主动主力流出），
+  净额 = 流入 - 流出。实测 600584.SH 2026-11-27：流入 4.176 亿、流出 4.390 亿、净额 -0.215 亿。
+- **暗盘 ≈ 大宗交易**：`block_trade` 的机构协议转让。实测 600519.SH 截至 2026-11-28：近 60 日 8 笔、总额 1.49 亿、
+  折价 1 笔、平均折价率 -8.76%，明细含「机构专用」买卖席位。`block_trade_volume60d`/`block_trade_value60d`
+  返回的是**带单位字符串**（如 `11.24万`/`1.49亿`），`parse_block_trade` 已用 `_parse_cn_amount` 转成数值。
+- **口径警告**：同花顺的明盘/暗盘是自研资金拆分，上述仅为最接近的公开代理，**不等同原版**，报告中须标注「代理」。
 
 ## 三、逆向结论摘要（供参考）
 
