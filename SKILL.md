@@ -1,7 +1,7 @@
 ---
 name: qianliyan-factor-loader
 display_name: 千离眼因子数据加载器
-description: 千离眼因子数据加载器。当用户要求「加载因子」「读取行情因子」「批量取数」「拉全市场快照」「读历史K线因子」，或需要按统一因子名（close/open/high/low/return/stdq换手率/vol_ratio量比/amount成交额/pe_ttm/pb/mv市值/振幅/历史OHLCV）对一批A股批量取数、输出MultiIndex或PivotTable格式的pandas DataFrame时使用。底层用腾讯免费行情接口，无需Wind终端或账号。架构借鉴GitHub开源项目WindAdapter(iLampard,35★,MIT)与pdwind(fuchen,MIT)的「因子字典驱动+统一入口+双格式输出」，数据源从WindPy替换为腾讯公开行情。This skill loads A-share factor data in batch via a factor-dict-driven unified interface, returning MultiIndex/PivotTable pandas DataFrames, using free Tencent quote APIs instead of WindPy.
+description: 千离眼因子数据加载器。当用户要求「加载因子」「读取行情因子」「批量取数」「拉全市场快照」「读历史K线因子」，或需要按统一因子名（close/open/high/low/return/stdq换手率/vol_ratio量比/amount成交额/pe_ttm/pb/mv市值/振幅/历史OHLCV）对一批A股批量取数、输出MultiIndex或PivotTable格式的pandas DataFrame时使用；也覆盖财务指标、估值分位、资金流、明盘暗盘代理、融资融券、龙虎榜、股东结构、分红送转、中国与全球宏观、指数成分与行业分布等 NeoData 通道。底层用腾讯免费行情接口+NeoData MCP，无需Wind终端或账号。架构借鉴GitHub开源项目WindAdapter(iLampard,35★,MIT)与pdwind(fuchen,MIT)的「因子字典驱动+统一入口+双格式输出」，数据源从WindPy替换为腾讯公开行情。This skill loads A-share factor data in batch via a factor-dict-driven unified interface, returning MultiIndex/PivotTable pandas DataFrames, using free Tencent quote APIs instead of WindPy.
 agent_created: true
 ---
 
@@ -47,10 +47,28 @@ agent_created: true
 | 资金流 | 主力净流入 / 超大单 / 大单 | `fund_flow` | `parse_fund_flow(raw, field)` |
 | 明盘代理 | 主动主力流入/流出（≈同花顺明盘） | `fund_flow` | `parse_ming_pan(raw)` |
 | 暗盘代理 | 大宗交易：机构专用席位/折溢价（≈同花顺暗盘） | `block_trade` | `parse_block_trade(raw)` 明细 / `parse_block_trade(raw,'summary')` 概览 |
+| 融资融券 | 融资余额/融资买入/融资净买/融券余量/两融差/占流通市值比 | `margin` | `parse_margin(raw[, field])` |
+| 龙虎榜 | 上榜原因/买卖总额/净买额/营业部席位/游资标签/近3月成功率 | `top_traders` | `parse_top_traders(raw)` 榜单 / `parse_top_traders(raw,'branch')` 席位 |
+| 股东结构 | 十大股东 / 十大流通股东 / 股东户数 / 户均持股 / 集中度 / 机构分类持仓 / 高管增减持 | `shareholder` | `parse_shareholder(raw, 'top10'\|'float10'\|'equity'\|'inst'\|'exec')` |
+| 分红送转 | 分红方案 / 每10股派息 / 累计派现 / 累计募资 / 派现募资比 / 行业排名 | `dividend` | `parse_dividend(raw, 'detail'\|'summary')` |
+| 中国宏观 | CPI / PPI / M2 / 社融 / GDP / PMI / 失业率 / 工业增加值 | `macro_cn` | `parse_macro_cn(raw[, indicator])` |
+| 全球宏观 | 美国 CPI/PCE/PMI/失业率/GDP、欧元区 CPI、美元汇率 | `macro_global` | `parse_macro_global(raw[, indicator])` |
 | 行业 | 指数成分股及权重 / 申万行业分布 | `index_stocks` / `index_industry_alloc` | `parse_index_stocks` / `parse_index_industry_alloc` |
 | 日历 | 交易日历 | `trade_calendar` | `parse_trade_calendar` |
 
-> **明盘/暗盘口径说明**：同花顺决策先锋的「明盘/暗盘」是自研资金拆分口径，公开数据无原版。本技能用「主动主力资金」代理明盘、「大宗交易（机构协议转让）」代理暗盘，**口径不完全等同，报告中须标注为代理**。`proxy_help()` 可查看对照表。
+> **明盘/暗盘口径说明**：同花顺决策先锋的「明盘/暗盘」是自研资金拆分口径，公开数据无原版。本技能用「主动主力资金」代理明盘、「大宗交易（机构协议转让）」代理暗盘，**口径不完全等同，报告中须标注为代理**。`proxy_help()` 可查看对照表，`ext_help()` 可查看两融/龙虎榜/股东/分红/宏观的调用方式与频率。
+
+#### 调用这 5 类扩展因子时必须注意的坑（均为 2026-11-29 实测）
+
+1. **龙虎榜 `turnover_amount` / `turnover_volume` 语义反转**：前者是**成交量(手)**、后者是**成交额(元)**。NeoData 自己渲染的 markdown 表把表头也标反了（会写成「成交量(股)=5.89亿 / 成交额(元)=105万」）。`parse_top_traders` 已修正为 `volume`(手) / `amount`(元)，**不要直接 `pd.DataFrame(raw)`**。
+2. **龙虎榜 `branch_details` 是 JSON 字符串**，须 `json.loads`；内部键名为 `rank / buy_amt / sell_amt / rank_type / branch_name / hot_money_tags / m3_success_rate / sell_turnover_ratio`。
+3. **分红返回数组是两种结构混在一起**：分红实施记录（含 `dividend_implement_date`）与累计汇总（含 `cumulative_cash_dividend` / `cash_dividend_to_capital_ratio`）。`parse_dividend` 已按 `dividend_implement_date` 是否出现自动分流。
+4. **宏观 `names` 是模糊匹配，返回长官方名**：传 `"CPI"` 可能返回 `"CPI:租赁房房租类:累计同比:月"`（房租分项，不是 CPI 总指数）。务必先看 `indicator_name` 再用 `indicator=` 精确筛。
+5. **宏观结果有完全重复行**，且中国宏观日期是 14 位（`20261031000000`）、全球是 8 位（`20261031`）、预测类 `publish_date` 可能为 `None`。`_parse_macro` 已做去重 + 统一归一为 `YYYY-MM-DD`。
+
+### 能力边界（截至 2026-11-29）
+
+在「WindAdapter/pdwind 子集」意义上已基本覆盖；在「完整 Wind 终端」意义上仍缺：债券/基金/期货期权全量、Level-2 逐笔与委托队列、卖方一致预期（EPS 预测明细）、ESG 评分、组合风控与归因、20 年以上长历史、实时 tick 推送。这些 NeoData/腾讯免费源都给不了，需要付费终端。
 
 ### 决策先锋专有指标复刻（GS / 紫柱，民间复刻，已回测校准）
 
@@ -109,6 +127,25 @@ import decision_indicators as di
 # di.purple_bar('600584.SH', '2025-01-01', '2026-11-28')            # 紫柱/强势/大牛
 # di.gs_signal('600584.SH', '2025-01-01', '2026-11-28')             # GS 趋势信号
 # di.latest_state('600584.SH')                                      # 最新状态摘要 dict
+
+# 7. 两融 / 龙虎榜 / 股东 / 分红 / 宏观（NeoData MCP，同样先调 MCP 拿 result）
+# nl.ext_help()                                                     # 5 类扩展通道总览
+# mg = <mcp__neodata__margin 的 result>
+# nl.parse_margin(mg)                                               # 两融长表
+# nl.parse_margin(mg, 'finance_value')                              # 融资余额 pivot
+# tt = <mcp__neodata__top_traders 的 result>
+# nl.parse_top_traders(tt)                                          # 上榜清单（量额已修正）
+# nl.parse_top_traders(tt, 'branch')                                # 营业部席位明细
+# sh = <mcp__neodata__shareholder 的 result>
+# nl.parse_shareholder(sh, 'top10')                                 # 十大股东
+# nl.parse_shareholder(sh, 'equity')                                # 股东户数/集中度
+# nl.parse_shareholder(sh, 'exec')                                  # 高管增减持
+# dv = <mcp__neodata__dividend 的 result>
+# nl.parse_dividend(dv, 'detail')                                   # 逐次分红实施
+# nl.parse_dividend(dv, 'summary')                                  # 累计派现/派现募资比
+# mc = <mcp__neodata__macro_cn 的 result>
+# nl.parse_macro_cn(mc, output_format='long')                       # 先看 indicator_name 全名
+# nl.parse_macro_cn(mc, 'M2')                                       # 再按关键词精确筛
 ```
 
 ## 统一因子接口
@@ -148,7 +185,7 @@ import decision_indicators as di
 ## Resources
 
 - `scripts/factor_loader.py`：核心加载脚本（因子字典 + 统一接口 + 腾讯数据源）
-- `scripts/neo_loader.py`：NeoData 补全脚本（财务/估值/资金流/行业/日历的 MCP 结果解析函数）
+- `scripts/neo_loader.py`：NeoData 补全脚本（财务/估值/资金流/行业/日历/两融/龙虎榜/股东/分红/宏观的 MCP 结果解析函数）
 - `scripts/decision_indicators.py`：决策先锋专有指标复刻（GS 趋势信号 / 机构活跃度紫柱，已回测校准）
 - `scripts/mytt_lite.py`：麦语言函数子集（精简自 MyTT, MIT），供 decision_indicators 使用
 - `references/datasource-map.md`：Wind 指标 ↔ 腾讯字段 ↔ NeoData/东方财富 MCP 的完整映射表
