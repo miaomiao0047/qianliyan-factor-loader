@@ -1,7 +1,7 @@
 {
   "slug": "qianliyan-factor-loader",
   "name": "千离眼因子数据加载器",
-  "version": "1.4.0",
+  "version": "1.4.2",
   "installedAt": 1795923600000,
   "source": "local",
   "description_zh": "千离眼因子数据加载器。当用户要求「加载因子」「读取行情因子」「批量取数」「拉全市场快照」「读历史K线因子」，或需要按统一因子名（收盘价/涨跌幅/换手率/量比/成交额/PE/PB/市值/振幅/历史OHLCV）对一批A股批量取数、输出MultiIndex或PivotTable格式的pandas DataFrame时使用；也覆盖财务指标、估值分位、资金流、明盘暗盘代理、融资融券、龙虎榜、股东结构、分红送转、中国与全球宏观、指数成分与行业分布等 NeoData 通道。底层用腾讯免费行情接口加NeoData MCP，无需Wind终端或账号，架构借鉴GitHub开源项目WindAdapter与pdwind的因子字典驱动+统一入口设计。",
