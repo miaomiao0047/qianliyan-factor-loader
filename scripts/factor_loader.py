@@ -141,7 +141,10 @@ def _fetch_kline(code, start, end, adjust="qfq"):
     node = d["data"][c]
     k = node.get("qfqday") or node.get("day") or []
     # 每行: [date, open, close, high, low, volume]
-    return pd.DataFrame(k, columns=["date", "open", "close", "high", "low", "volume"])
+    # 注意：除权除息日行尾会多带一个 dict（分红信息，如 {'FHcontent':'10派...'}），
+    # 导致该行有 7 个元素，这里统一只取前 6 项，避免列数不匹配。
+    rows = [r[:6] for r in k if isinstance(r, (list, tuple)) and len(r) >= 6]
+    return pd.DataFrame(rows, columns=["date", "open", "close", "high", "low", "volume"])
 
 
 def get_kline(sec_id, start, end, field="close", adjust="qfq",
