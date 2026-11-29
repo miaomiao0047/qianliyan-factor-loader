@@ -9,7 +9,7 @@ agent_created: true
 
 ## 概述
 
-本技能是 A 股「因子数据加载器」，把 GitHub 开源项目 **WindAdapter**（iLampard，35★，MIT）与 **pdwind**（fuchen，MIT）的核心架构逆向落地为可独立运行的技能：
+本技能是 A 股「因子数据加载器」，把 GitHub 开源项目 **WindAdapter**（iLampard，35★，MIT）与 **pdwind**（fuchen，仓库未附 LICENSE 文件）的核心架构逆向落地为可独立运行的技能：
 
 - **因子字典驱动**：因子名 → 底层字段映射，用户/Agent 无需记腾讯或 Wind 的字段代码
 - **统一入口**：`factor_load` / `get_live` / `get_kline` / `get_universe` / `factor_help`
@@ -72,11 +72,11 @@ agent_created: true
 
 ### 决策先锋专有指标复刻（GS / 紫柱，民间复刻，已回测校准）
 
-决策先锋的「GS 信号」「机构活跃度紫柱」同花顺无公开算法。本技能用 `scripts/decision_indicators.py`（依赖 `scripts/mytt_lite.py`，后者精简自 MyTT, MIT）基于腾讯/东财日 K 复刻：
+决策先锋的「GS 信号」「机构活跃度紫柱」同花顺无公开算法。本技能用 `scripts/decision_indicators.py`（依赖 `scripts/mytt_lite.py`，后者精简自 MyTT，**原库为 GPL 且未附 LICENSE 文本**，非 MIT）基于腾讯/东财日 K 复刻：
 
 | 指标 | 复刻口径 | 函数 |
 |---|---|---|
-| 机构活跃度紫柱 | 活跃度 = RSI(3) − WR(3)；紫柱>0 / 强势线≥30 / 大牛线≥68 | `purple_bar(code, start, end)` |
+| 机构活跃度紫柱 | 活跃度 = RSI(3) − WR(3)；紫柱>0 / 强势线≥30 / 大牛线≥68<br>⚠️ 原作只有 0 与 68 两条线，**30 是本项目回测校准自定的，非同花顺口径** | `purple_bar(code, start, end)` |
 | GS 趋势信号 | G=收盘>MA20 且 MA20 上升；S=收盘<MA20 且 MA20 下降 | `gs_signal(code, start, end)` |
 | 最新状态摘要 | 一次返回当日紫柱+GS 状态，供打分直接消费 | `latest_state(code)` |
 
@@ -187,5 +187,5 @@ import decision_indicators as di
 - `scripts/factor_loader.py`：核心加载脚本（因子字典 + 统一接口 + 腾讯数据源）
 - `scripts/neo_loader.py`：NeoData 补全脚本（财务/估值/资金流/行业/日历/两融/龙虎榜/股东/分红/宏观的 MCP 结果解析函数）
 - `scripts/decision_indicators.py`：决策先锋专有指标复刻（GS 趋势信号 / 机构活跃度紫柱，已回测校准）
-- `scripts/mytt_lite.py`：麦语言函数子集（精简自 MyTT, MIT），供 decision_indicators 使用
+- `scripts/mytt_lite.py`：麦语言函数子集（精简自 MyTT；原库 GPL、未附 LICENSE 文本），供 decision_indicators 使用
 - `references/datasource-map.md`：Wind 指标 ↔ 腾讯字段 ↔ NeoData/东方财富 MCP 的完整映射表
