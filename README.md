@@ -1,4 +1,4 @@
-# 千离眼因子数据加载器 · V1.4
+# 千离眼因子数据加载器 · V1.4.3
 
 > A 股「因子数据加载器」，架构逆向自 GitHub 开源项目 **WindAdapter**（iLampard，35★，MIT）与 **pdwind**（fuchen，MIT），把底层数据源从 WindPy 替换为腾讯免费行情 + NeoData MCP。
 
@@ -6,7 +6,7 @@
 
 ## 版本
 
-**V1.4**（2026-11-29）——补全 NeoData 全通道 + 决策先锋专有指标复刻
+**V1.4.3**（2026-11-30）——拿全量原始仓库逐函数审计后修正
 - GitHub：https://github.com/miaomiao0047/qianliyan-factor-loader
 - Gitee：https://gitee.com/miaomiao0047/qianliyan-factor-loader
 
@@ -16,6 +16,11 @@
 - V1.2 明盘暗盘代理（主动主力资金 + 大宗交易）
 - V1.3 决策先锋 GS / 紫柱民间复刻 + 回测校准（新增 `decision_indicators.py`、`mytt_lite.py`）
 - V1.4 补全融资融券 / 龙虎榜 / 股东结构 / 分红送转 / 中国与全球宏观
+- **V1.4.3 全量对齐原始仓库**：MyTT 函数从 20/71 补齐到 **71/71**（逐函数偏差 0.000e+00）；
+  修 `SMA` 口径错误（活性度单日曾偏 9.96）、`WR` 缺 `N1` 只返单值、`MACD` 未取整；
+  加固层与原版层物理隔离（`*_safe`）；修腾讯日 K **静默截断**（请求 2 年只给 7 个月）；
+  紫柱/GS 校准数字按完整数据重跑（旧「GS +1.34%」实为截断样本上的虚高值，已收回）。
+  完整审计见资料库 [`_AUDIT-2026-11-30.md`](https://github.com/miaomiao0047/qianliyan-research-library/blob/main/_AUDIT-2026-11-30.md)
 
 ## 逆向结论（为什么自建而非直接用）
 
