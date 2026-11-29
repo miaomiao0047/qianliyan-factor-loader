@@ -17,6 +17,7 @@ MultiIndex / PivotTable DataFrame，从而让财务/行业/资金流因子与价
   1. 调用 mcp__neodata__financial_indicators 等工具拿到 result（list[dict]）
   2. 传给本模块的 parse_* 函数，得到标准 DataFrame
 """
+import json
 import pandas as pd
 
 
@@ -377,8 +378,332 @@ def proxy_help():
     ], columns=["代理项", "同花顺口径", "NeoData工具", "neo_loader函数"])
 
 
+# ---------------------------------------------------------------------------
+# 融资融券（mcp__neodata__margin）
+# ---------------------------------------------------------------------------
+def parse_margin(raw, field=None, output_format="pivot"):
+    """
+    解析 mcp__neodata__margin 返回的两融数据。
+
+    NeoData 返回结构（实测）：result = [{
+      "stock_code", "stock_name", "trading_day"(如 20261128),
+      "finance_value"(融资余额,元), "finance_buy_value"(融资买入额), "finance_refund_value"(融资偿还额),
+      "security_volume"(融券余量), "security_value"(融券余额),
+      "net_finance_buy"(融资净买额), "diff_margin_trading"(融资融券差额),
+      "fina_in_total_ratio"(融资余额/流通市值%), "secu_in_total_ratio"(融券余额/流通市值%),
+      "summary_text"
+    }]
+
+    :param field: 单字段名（如 finance_value / net_finance_buy / fina_in_total_ratio），None 返回长表
+    :param output_format: 'pivot' -> index=trading_day, columns=code；'multi' -> MultiIndex(secID, date)
+    """
+    if not raw:
+        return pd.DataFrame()
+    rows = []
+    for item in raw:
+        rec = {
+            "code": item.get("stock_code"),
+            "name": item.get("stock_name"),
+            "date": str(item.get("trading_day")) if item.get("trading_day") is not None else None,
+        }
+        for k, v in item.items():
+            if k in ("stock_code", "stock_name", "trading_day", "summary_text"):
+                continue
+            rec[k] = v
+        rows.append(rec)
+    df = pd.DataFrame(rows)
+    if field:
+        if field not in df.columns:
+            raise ValueError(f"两融字段 {field} 不存在，可用: {list(df.columns)}")
+        if output_format == "pivot":
+            return df.pivot(index="date", columns="code", values=field)
+        out = df.set_index(["code", "date"])[field]
+        out.index.names = ["secID", "date"]
+        return out
+    return df
+
+
+# ---------------------------------------------------------------------------
+# 龙虎榜（mcp__neodata__top_traders）
+# ---------------------------------------------------------------------------
+def parse_top_traders(raw, output_format="list"):
+    """
+    解析 mcp__neodata__top_traders 龙虎榜数据。
+
+    NeoData 返回结构（实测）：result = [{
+      "stock_code", "stock_name", "trading_date", "reason"(上榜原因),
+      "total_buy", "total_sell", "net_buy", "close_price", "pct_change",
+      "turnover_rate", "branch_details"(JSON 字符串)
+    }]
+
+    ⚠️ 已实测的两个坑（务必注意，别按字面意思理解）：
+       1) 字段名反转：
+            "turnover_amount" 实际是 **成交量(手)**
+            "turnover_volume" 实际是 **成交额(元)**
+          本函数已交换回正常语义，输出列名为 volume(手) / amount(元)。
+          验算：四川长虹 20261118 turnover_amount=1056633 手 ≈ 1.06亿股，
+          乘收盘 5.68 元 ≈ 6.0 亿，与 turnover_volume=5.895e8 吻合。
+       2) NeoData 自己渲染的 markdown 表**把这两列的表头也标反了**
+          （它会写「成交量(股)=5.89亿 / 成交额(元)=105万」），以本函数的列名为准。
+
+    branch_details 是 **JSON 字符串**，需 json.loads。实测内部键名：
+       rank / buy_amt / sell_amt / rank_type("买入营业部排行榜"|"卖出营业部排行榜") /
+       branch_name / hot_money_tags(游资标签) / m3_success_rate(近3月成功率) /
+       sell_turnover_ratio(卖出成交比)
+
+    :param output_format: 'list'    -> 每只标的每次上榜一行（含上榜原因、买卖额、净买额）
+                          'branch'  -> 展开 branch_details 营业部明细（席位级）
+    返回 DataFrame。
+    """
+    if not raw:
+        return pd.DataFrame()
+    if output_format == "branch":
+        rows = []
+        for item in raw:
+            bd = item.get("branch_details")
+            if isinstance(bd, str):
+                try:
+                    bd = json.loads(bd)
+                except (ValueError, TypeError):
+                    bd = []
+            for b in bd or []:
+                rows.append({
+                    "code": item.get("stock_code"),
+                    "name": item.get("stock_name"),
+                    "date": item.get("trading_date"),
+                    "reason": item.get("reason"),
+                    "direction": b.get("rank_type"),
+                    "rank": b.get("rank") or b.get("order"),
+                    "branch_name": (b.get("branch_name") or b.get("department")
+                                    or b.get("sales_department") or b.get("name")),
+                    "buy": b.get("buy_amt") if b.get("buy_amt") is not None
+                           else (b.get("buy_amount") or b.get("buy_value")),
+                    "sell": b.get("sell_amt") if b.get("sell_amt") is not None
+                            else (b.get("sell_amount") or b.get("sell_value")),
+                    "hot_money_tags": b.get("hot_money_tags"),
+                    "m3_success_rate": b.get("m3_success_rate"),
+                    "sell_turnover_ratio": b.get("sell_turnover_ratio"),
+                })
+        return pd.DataFrame(rows)
+    rows = []
+    for item in raw:
+        rec = {
+            "code": item.get("stock_code"),
+            "name": item.get("stock_name"),
+            "date": item.get("trading_date"),
+            "reason": item.get("reason"),
+            "total_buy": item.get("total_buy"),
+            "total_sell": item.get("total_sell"),
+            "net_buy": item.get("net_buy"),
+            "close": item.get("close_price"),
+            "pct_change": item.get("pct_change"),
+            "turnover_rate": item.get("turnover_rate"),
+            # 命名反转修正：amount=量(手)，volume=额(元)
+            "volume": item.get("turnover_amount"),
+            "amount": item.get("turnover_volume"),
+        }
+        rows.append(rec)
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------
+# 股东结构（mcp__neodata__shareholder）
+# ---------------------------------------------------------------------------
+def parse_shareholder(raw, output_format="top10"):
+    """
+    解析 mcp__neodata__shareholder 股东数据。
+
+    NeoData 返回结构（实测）：result = [{
+      "stock_code", "name", "market",
+      "top10_shareholder_list": [...], "top10_float_shareholder_list": [...],
+      "shareholder_equity_list": [{ "total_shares", "shareholder_count",
+                                   "shareholder_count_chg_pct", "avg_holding_per_sh",
+                                   "top10_holder_pct", "top10_float_holder_pct" }],
+      "leader_list": [...], "institutional_holding_list": [{ "sh_type",
+                                   "total_hold_sum", "total_market_value",
+                                   "total_pct_float_chg", "shareholder_cnt" }]
+    }]
+
+    :param output_format:
+        'top10'   -> 十大股东明细（含流通/非流通标记）
+        'float10' -> 十大流通股东明细
+        'equity'  -> 股东户数/户均持股/集中度时序
+        'inst'    -> 机构持仓分类汇总（保险公司/基金/QFII 等）
+        'exec'    -> 高管股份变动（增减持，含成交均价/变动原因）
+    """
+    if not raw:
+        return pd.DataFrame()
+    if output_format in ("top10", "float10"):
+        key = "top10_shareholder_list" if output_format == "top10" else "top10_float_shareholder_list"
+        rows = []
+        for item in raw:
+            for h in item.get(key) or []:
+                rec = {"code": item.get("stock_code"), "name": item.get("name")}
+                rec.update({k: v for k, v in h.items()})
+                rows.append(rec)
+        return pd.DataFrame(rows)
+    if output_format == "equity":
+        rows = []
+        for item in raw:
+            for h in item.get("shareholder_equity_list") or []:
+                rec = {"code": item.get("stock_code"), "name": item.get("name")}
+                rec.update({k: v for k, v in h.items()})
+                rows.append(rec)
+        df = pd.DataFrame(rows)
+        if not df.empty and "end_date" in df.columns:
+            df = df.sort_values(["code", "end_date"], ascending=[True, False])
+        return df
+    if output_format == "inst":
+        rows = []
+        for item in raw:
+            for h in item.get("institutional_holding_list") or []:
+                rec = {"code": item.get("stock_code"), "name": item.get("name")}
+                rec.update({k: v for k, v in h.items()})
+                rows.append(rec)
+        return pd.DataFrame(rows)
+    if output_format == "exec":
+        rows = []
+        for item in raw:
+            for h in item.get("executive_share_change_list") or []:
+                rec = {"code": item.get("stock_code"), "name": item.get("name")}
+                rec.update({k: v for k, v in h.items()})
+                rows.append(rec)
+        return pd.DataFrame(rows)
+    raise ValueError("output_format 只支持 top10 / float10 / equity / inst / exec")
+
+
+# ---------------------------------------------------------------------------
+# 分红送转（mcp__neodata__dividend）
+# ---------------------------------------------------------------------------
+def parse_dividend(raw, output_format="detail"):
+    """
+    解析 mcp__neodata__dividend 分红数据。
+
+    ⚠️ NeoData 返回是**两种结构混在同一个数组里**（实测）：
+       A. 分红实施记录：divimplement_date / reg_date / ex_dividend_date /
+          dividend_plan / cash_dividend_rmb_per10 / dividend_total_count /
+          is_dividend_continuous
+       B. 累计汇总（每只标的至多一条）：industry_name / cumulative_cash_dividend /
+          cumulative_capital_raised / cash_dividend_to_capital_ratio /
+          sector_rank_by_cash_capital_ratio
+    本函数按是否含 dividend_implement_date 自动分流，不要直接 pd.DataFrame(raw)。
+
+    :param output_format: 'detail'  -> 逐次分红实施明细
+                          'summary' -> 累计分红/累计融资/分红融资比/行业排名
+    """
+    if not raw:
+        return pd.DataFrame()
+    detail_keys = ("dividend_implement_date", "reg_date", "ex_dividend_date",
+                   "dividend_plan", "cash_dividend_rmb_per10")
+    if output_format == "summary":
+        rows = []
+        for item in raw:
+            if any(k in item for k in detail_keys):
+                continue
+            rec = {k: v for k, v in item.items()}
+            rows.append(rec)
+        return pd.DataFrame(rows)
+    rows = []
+    for item in raw:
+        if not any(k in item for k in detail_keys):
+            continue
+        rec = {k: v for k, v in item.items()}
+        rows.append(rec)
+    df = pd.DataFrame(rows)
+    if not df.empty and "dividend_implement_date" in df.columns:
+        df = df.sort_values("dividend_implement_date", ascending=False)
+    return df
+
+
+# ---------------------------------------------------------------------------
+# 宏观（mcp__neodata__macro_cn / macro_global）
+# ---------------------------------------------------------------------------
+def _norm_date(s):
+    """把 NeoData 的日期统一成 'YYYY-MM-DD'。
+    实测三种形态：'20261031'(全球)、'20261031000000'(中国宏观/带时分秒)、None(预测值无发布日)。"""
+    if s is None:
+        return None
+    s = str(s).strip()
+    if len(s) >= 8 and s[:8].isdigit():
+        ymd = s[:8]
+        return f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
+    return s
+
+
+def _parse_macro(raw, indicator=None, output_format="pivot"):
+    """macro_cn / macro_global 共用解析：result=[{indicator_name, info_source,
+    publish_date, end_date, value, unit}]
+
+    ⚠️ 已实测的坑：
+      1) names 参数是**模糊匹配**，返回的 indicator_name 是长官方名，常与输入不符。
+         例：传 "CPI" 实际返回 "CPI:租赁房房租类:累计同比:月"（房租分项，不是 CPI 总指数）。
+         所以一定要先看 indicator_name，再用 indicator 参数精确筛选。
+      2) 结果里存在**完全重复行**（同一指标同一截止日出现两次），本函数已按
+         (indicator, date) 去重。
+      3) 中国宏观 publish_date/end_date 带 14 位时分秒，全球是 8 位，统一归一为 YYYY-MM-DD；
+         预测类指标的 publish_date 可能为 None。
+    """
+    if not raw:
+        return pd.DataFrame()
+    rows = []
+    for item in raw:
+        rows.append({
+            "indicator": item.get("indicator_name"),
+            "source": item.get("info_source"),
+            "publish_date": _norm_date(item.get("publish_date")),
+            "date": _norm_date(item.get("end_date")),
+            "value": item.get("value"),
+            "unit": item.get("unit"),
+        })
+    df = pd.DataFrame(rows)
+    df = df.drop_duplicates(subset=["indicator", "date"], keep="first")
+    if indicator:
+        sub = df[df["indicator"].astype(str).str.contains(str(indicator), na=False)]
+        if sub.empty:
+            raise ValueError(f"未找到指标 {indicator}，可用: {sorted(df['indicator'].dropna().unique())}")
+        df = sub
+    if output_format == "pivot":
+        if df.empty:
+            return df
+        return df.pivot_table(index="date", columns="indicator", values="value", aggfunc="first")
+    return df.reset_index(drop=True)
+
+
+def parse_macro_cn(raw, indicator=None, output_format="pivot"):
+    """解析 mcp__neodata__macro_cn 中国宏观指标。indicator 支持模糊匹配（如 'CPI'、'M2'）。"""
+    return _parse_macro(raw, indicator, output_format)
+
+
+def parse_macro_global(raw, indicator=None, output_format="pivot"):
+    """解析 mcp__neodata__macro_global 全球宏观指标。"""
+    return _parse_macro(raw, indicator, output_format)
+
+
+# ---------------------------------------------------------------------------
+# 扩展通道总览
+# ---------------------------------------------------------------------------
+def ext_help():
+    """列出 NeoData 扩展通道（两融/龙虎榜/股东/分红/宏观）的调用方式。"""
+    return pd.DataFrame([
+        ("融资融券", "margin", "parse_margin(raw[, field])",
+         "融资余额/买入额/净买额/融券余量/两融占流通市值比", "T+1 逐日"),
+        ("龙虎榜", "top_traders", "parse_top_traders(raw[, 'branch'])",
+         "上榜原因/买卖总额/净买额/营业部席位", "T 日日终"),
+        ("股东结构", "shareholder", "parse_shareholder(raw, 'top10'|'float10'|'equity'|'inst'|'exec')",
+         "十大股东/十大流通股东/股东户数/机构持仓/高管增减持", "季报"),
+        ("分红送转", "dividend", "parse_dividend(raw, 'detail'|'summary')",
+         "分红方案/每股现金/累计分红/分红融资比", "公告"),
+        ("中国宏观", "macro_cn", "parse_macro_cn(raw[, indicator])",
+         "CPI/PPI/M2/社融/GDP/工业增加值", "月度"),
+        ("全球宏观", "macro_global", "parse_macro_global(raw[, indicator])",
+         "美欧日利率/CPI/PMI/失业率", "月度"),
+    ], columns=["能力", "NeoData工具", "neo_loader函数", "主要字段", "频率"])
+
+
 if __name__ == "__main__":
     print("可用财务因子：")
     print(fin_help().to_string(index=False))
     print("\n明盘/暗盘代理：")
     print(proxy_help().to_string(index=False))
+    print("\nNeoData 扩展通道：")
+    print(ext_help().to_string(index=False))
