@@ -37,24 +37,39 @@ http://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Cente
 返回 JSON 数组，symbol 形如 sh600584 / sz000001 / bj920000
 ```
 
-## 二、本技能未覆盖（需 NeoData MCP，已连接）
+## 二、NeoData MCP 通道（已补全，由 scripts/neo_loader.py 解析）
 
-这些是 WindAdapter 原版字典里有、但腾讯免费接口拿不到、需走 NeoData 的因子：
+这些是 WindAdapter 原版字典里有、但腾讯免费接口拿不到、需走 NeoData 的因子。**已补全**，Agent 调用 MCP 拿 result 后传给 `neo_loader` 解析函数即可。
 
-| WindAdapter 因子 | Wind 指标 | NeoData 工具 | 说明 |
-|---|---|---|---|
-| ROE | roe_avg | `financial_indicators` | 净资产收益率(平均) |
-| GrossProfit | grossmargin | `financial_indicators` / `income_statement` | 毛利率 |
-| EquityGrowth_YoY | yoy_equity | `financial_indicators` | 净资产同比增长率 |
-| ProfitGrowth_Qr_YoY | qfa_yoyprofit | `income_statement` | 单季净利同比增长率 |
-| EP | deductedprofit_ttm | `income_statement` | 扣非净利润(TTM) |
-| SP | gr_ttm | `income_statement` | 营业总收入(TTM) |
-| EPS_YOY | wgsd_yoyeps_basic | `financial_indicators` | 基本每股收益同比 |
-| PE_LYR | pe_lyr | `valuation` | 市盈率(LYR) |
-| SW_C1/C2 | indexcode_sw | `business_segments` / `industry_indicators` | 申万行业代码 |
-| INDUSTRY_WEIGHT | wset | `index_industry_alloc` / `index_stocks` | 指数行业权重 |
-| 资金流 | 主力净流入 | `fund_flow` | 主力/超大单/大单净流入 |
-| 成分股 | IndexConstituent | `index_stocks` | 指数成分股及权重 |
+| WindAdapter 因子 | Wind 指标 | NeoData 工具 | neo_loader 解析函数 | NeoData 实测字段 |
+|---|---|---|---|---|
+| ROE | roe_avg | `financial_indicators` | `parse_financial_indicators(raw,'roe')` | `roe_weighted`(加权)/`roe_average`(平均) |
+| GrossProfit | grossmargin | `financial_indicators` | `parse_financial_indicators(raw,'gross_margin')` | `gross_profit_margin` |
+| ProfitGrowth_Qr_YoY | qfa_yoyprofit | `financial_indicators` | `parse_financial_indicators(raw,'net_profit_yoy')` | `parent_net_profit_yoy` |
+| EquityGrowth_YoY | yoy_equity | `financial_indicators` | 字段 `bps`(每股净资产) | `net_assets_per_share` |
+| EP | deductedprofit_ttm | `financial_indicators` | 字段 `net_profit_ex_yoy`(扣非同比) | `parent_net_profit_ex_yoy` |
+| EPS_YOY | wgsd_yoyeps_basic | `financial_indicators` | 字段 `eps` | `basic_eps` |
+| 净利率/流动比/资产负债 | — | `financial_indicators` | `net_margin`/`current_ratio`/`debt_ratio` | `net_profit_margin`/`current_ratio`/`debt_to_assets_ratio` |
+| PE_LYR / PE_TTM / PB | pe_lyr/pe_ttm/pb | `valuation` | `parse_valuation_series(raw, field)` | `pe_ttm`(滚动PE)/`pe_lyr`(静态PE)/`pb_lf`(PB-LF)/`pe_ttm_deducted`(扣非PE)/`peg`/`ps_ttm`/`pcf_ttm`/`dividend_yield_ttm`/`pe_percentile_5y`/`pb_percentile_5y` |
+| 主力资金流 | 主力净流入 | `fund_flow` | `parse_fund_flow(raw, field)` | `main_net_inflow`/`super_large_net_inflow`/`large_net_inflow`/`retail_net_inflow`/`main_net_inflow_5d`/`net_buy_5d` |
+| 指数成分股 | IndexConstituent | `index_stocks` | `parse_index_stocks` | `stock_code`/`weight`/`weight_rank` |
+| INDUSTRY_WEIGHT | wset | `index_industry_alloc` | `parse_index_industry_alloc` | 申万一~三级行业 + 市值/权重占比 |
+| 交易日历 | tdays | `trade_calendar` | `parse_trade_calendar` | `trading_date`/`market_state` |
+
+> 说明：财务因子 `roe` 等返回的是「报告期截面」而非逐日序列（财报季度披露），与腾讯价量因子的「日频」口径不同，混用时需注意日期对齐（对齐到 `end_date`/`fiscal_period`）。
+
+### 财务指标字段实测（2025-FY，供参考）
+
+- 华工科技 000988.SZ：roe_weighted 13.97、gross_margin 21.22、eps 1.47、net_profit_yoy 20.48
+- 长电科技 600584.SH：roe_weighted 5.56、gross_margin 14.15、eps 0.87、net_profit_yoy -2.75
+
+### 估值 / 资金流实测口径（600584.SH，2026-11-29）
+
+- **valuation 结构**：`result[0]` 顶层是实时快照（`realtime_pe_ttm`/`realtime_pb`/`pe_percentile_5y` 为 0-100 百分比），
+  `result[0].history` 是逐日时序数组（`date`+各估值字段，其中 `pe_percentile_5y`/`pb_percentile_5y` 为 0-1 小数）。
+  两者分位口径不同，别混用；`parse_valuation_series` 只解析 history，快照用 `parse_valuation_snapshot`。
+- **fund_flow 结构**：`result[0].data` 是逐日数组，字段 `main_net_inflow`/`super_large_net_inflow`/`large_net_inflow`
+  等单位均为**元**（非万/亿），与腾讯成交额（万→亿）口径不同，计算占比时需统一单位。
 
 ## 三、逆向结论摘要（供参考）
 
